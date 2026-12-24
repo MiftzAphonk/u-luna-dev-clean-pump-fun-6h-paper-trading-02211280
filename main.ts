@@ -80,6 +80,12 @@ await runBot({
     for (const f of batch.fills) {
       if (f.status !== 'filled') {
         if (f.side === 'sell') pendingSell.delete(f.mint);
+        else if (open.get(f.mint)?.entryPrice === 0) {
+          // Buy never landed: forget the trade and allow a later retry.
+          open.delete(f.mint);
+          gradEntered.delete(f.mint);
+          churnEntered.delete(f.mint);
+        }
         continue;
       }
       const quote = Number(BigInt(f.quote_lamports)) / SOL;
@@ -101,8 +107,10 @@ await runBot({
       }
     }
     // Harness closes (complete/flatten) can remove positions without our sell.
+    // Only filled trades (entryPrice set) can be closed this way; an unfilled
+    // buy is still in flight and must not be forgotten.
     for (const mint of [...open.keys()]) {
-      if (!state.positions.has(mint) && !pendingSell.has(mint)) {
+      if (open.get(mint)!.entryPrice > 0 && !state.positions.has(mint) && !pendingSell.has(mint)) {
         const cost = boughtCost.get(mint) ?? 0;
         if (cost >= 0.01 && open.get(mint)?.entryPrice) roundTripped.add(mint);
         boughtCost.delete(mint);
